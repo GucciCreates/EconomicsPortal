@@ -9,6 +9,7 @@
 import { esc, normalizeUserName } from '../utils.js';
 import { timeHtml, formatRelative, formatFull } from '../dates.js';
 import { bindActions, emptyState, copyText } from './ui.js';
+import { subjectOf } from './subjects.js';
 
 /** End of the due day in local time, or null when no due date is set. */
 export function dueDeadline(dueDate) {
@@ -24,7 +25,11 @@ export function trackTask(task, submissions, roster) {
   const expected = roster.filter((r) => task.team === 'ALL' || r.team === task.team);
   return expected.map((r) => {
     const mine = submissions
-      .filter((s) => String(s.taskId) === String(task.id) && normalizeUserName(s.member) === normalizeUserName(r.name))
+      .filter(
+        (s) =>
+          String(s.taskId) === String(task.id) &&
+          (task.mode === 'team' ? s.team === r.team : normalizeUserName(s.member) === normalizeUserName(r.name)),
+      )
       .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
     const first = mine[0] || null;
     let status = 'missing';
@@ -43,7 +48,7 @@ const STATUS = {
  * @param {HTMLElement} container
  * @param {{ tasks: Array, submissions: Array, roster: Array }} data
  */
-export function renderSubmissionTracker(container, { tasks = [], submissions = [], roster = [] }) {
+export function renderSubmissionTracker(container, { tasks = [], submissions = [], roster = [], subjects = [] }) {
   const now = new Date();
   const sorted = [...tasks].sort((a, b) => {
     const da = dueDeadline(a.dueDate);
@@ -74,7 +79,7 @@ export function renderSubmissionTracker(container, { tasks = [], submissions = [
             ${sorted
               .map(
                 (t) =>
-                  `<option value="${esc(t.id)}">${esc(t.title)} · ${esc(t.team === 'ALL' ? 'all teams' : 'Team ' + t.team)}${t.dueDate ? ' · due ' + esc(formatRelative(String(t.dueDate).slice(0, 10))) : ''}</option>`,
+                  `<option value="${esc(t.id)}">${subjects.length ? `${esc(subjectOf({ subjects }, t.subjectId).name)}: ` : ''}${esc(t.title)} · ${esc(t.team === 'ALL' ? 'all teams' : 'Team ' + t.team)}${t.dueDate ? ' · due ' + esc(formatRelative(String(t.dueDate).slice(0, 10))) : ''}</option>`,
               )
               .join('')}
           </select>
@@ -109,6 +114,7 @@ export function renderSubmissionTracker(container, { tasks = [], submissions = [
         <span class="tracker-pill tracker-on-time">${counts.on_time} on time</span>
         <span class="tracker-pill tracker-late">${counts.late} late</span>
         <span class="tracker-pill tracker-missing">${counts.missing} not submitted${pastDue && counts.missing ? ' (overdue)' : ''}</span>
+        ${task.mode === 'team' ? '<span class="muted small">One submission per team</span>' : ''}
         <span class="muted small">${deadline ? `Due ${timeHtml(String(task.dueDate).slice(0, 10))}` : 'No due date'}</span>
         <button type="button" class="btn btn-primary btn-sm tracker-copy" data-action="copy" ${missing.length ? '' : 'disabled'}>
           Copy reminder (${missing.length})

@@ -8,7 +8,7 @@
  * live portal is never silently swapped for the demo.
  */
 /** The site needs backend/Code.gs at least this new (its SCHEMA_VERSION). */
-export const REQUIRED_SERVER_VERSION = 8;
+export const REQUIRED_SERVER_VERSION = 9;
 
 export const API_URL = "https://script.google.com/macros/s/AKfycbysAVvCN2rMUxCSg12YzYUu8zXxbIVtFQjzxcmeYqZ3XD_K-AqMSEEzGDz_79pLtduN/exec";
 

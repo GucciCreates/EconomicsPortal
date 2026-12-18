@@ -9,7 +9,7 @@ All the functions mentioned below are run from the Apps Script editor: pick the 
 
 | Function | What it does | Safe to re-run? |
 | :--- | :--- | :--- |
-| `setup()` | Creates or upgrades all 12 tabs and their headers. On an empty Users tab it adds the roster with random PINs and prints them once. Also converts plaintext PINs to hashes. | ✅ |
+| `setup()` | Creates or upgrades all 16 tabs and their headers. On an empty Users tab it adds the roster with random PINs and prints them once. Also converts plaintext PINs to hashes. | ✅ |
 | `migratePins()` | Converts an old plaintext `pin` column to `pinHash` + `salt`. | ✅ |
 | `migrateSubmissions()` | Repairs Submissions rows written by the old v3 bug (timestamp stored in the `gradingRequested` column). | ✅ |
 | `resetAllPins()` | Gives **everyone** a new random 6-digit PIN, prints the list once, and signs everyone out. | ✅ (new PINs each time) |
@@ -19,7 +19,7 @@ All the functions mentioned below are run from the Apps Script editor: pick the 
 | `clearCache()` | Forgets cached sheet data. Run it after editing the spreadsheet by hand (otherwise hand edits show within 30 minutes). | ✅ |
 | `sendDeadlineReminders()` / `sendWeeklySummary()` | Send the emails right now (the triggers call these). | ✅ |
 
-The tabs `setup()` creates: `Users`, `Marks`, `Tasks`, `Submissions`, `Escalations`, `EscalationReplies`, `Announcements`, `QuizSchedule`, `Goals`, `TeamMessages`, `Mentorship`, `AuditLog`. You don't need to create any of them by hand.
+The tabs `setup()` creates: `Users`, `Marks`, `Tasks`, `Submissions`, `Escalations`, `EscalationReplies`, `Announcements`, `QuizSchedule`, `Goals`, `TeamMessages`, `Mentorship`, `AuditLog`, `Subjects`, `TaskParts`, `TaskComments`, `Resources`. You don't need to create any of them by hand.
 
 ---
 
@@ -79,6 +79,23 @@ Someone who presses the Google button before linking sees "This Google account i
 > **Turn it off again:** delete the `GOOGLE_CLIENT_ID` script property. The button disappears and name and PIN work as before.
 >
 > **Testing on your own computer** (`npm run dev`): also add `http://localhost:3000` as an authorized JavaScript origin in step A4.
+
+---
+
+## 2a. 🤝 Upgrading to v8 (from v7)
+
+v8 adds other subjects, team tasks split into parts, comments on tasks and shared files. **Nobody is signed out, every PIN keeps working, and no new permission is needed.** Everything already saved stays in Economics.
+
+Do the steps in this order. The old website keeps working with the new server code, so nothing breaks in between.
+
+1. **Back up the sheet:** **File → Make a copy**.
+2. **Replace the code:** **Extensions → Apps Script**, replace everything with the new [`backend/Code.gs`](./backend/Code.gs), and **Save**.
+3. **Run `setup()`** once. It adds the `subjectId` and `mode` columns to the Tasks tab, and four new tabs: `Subjects`, `TaskParts`, `TaskComments` and `Resources`.
+4. **Deploy → Manage deployments → ✏️ Edit → Version: New version → Deploy**. The URL stays the same.
+5. Merge the v8 pull request into `main`. GitHub Pages updates within a few minutes.
+6. **Add your subjects:** sign in as the group leader → **Tasks → Manage subjects**. Archive a subject when the semester ends: it disappears for students, and you can restore it any time.
+
+**Who sees what:** Dr. Numan sees only Economics: tasks, submissions, comments, files, the activity log and the Monday email. The server enforces this. Anyone who can open the Google Sheet itself can still see every subject.
 
 ---
 

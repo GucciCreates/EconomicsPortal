@@ -6,6 +6,8 @@
 import { esc } from "../utils.js";
 import { openModal } from "./modal.js";
 import { teamOptions } from "./ui.js";
+import { modeOptions } from "./taskForm.js";
+import { assignableSubjects, subjectOf, subjectOptions } from "./subjects.js";
 
 const yesNo = (id, label, value, allowBlank) => `
   <div class="form-group">
@@ -78,7 +80,11 @@ export function openEditMarkModal(mark, onSave) {
   });
 }
 
-export function openEditTaskModal(task, onSave) {
+export function openEditTaskModal(task, { user, data }, onSave) {
+  const subjects = assignableSubjects(user, data);
+  // Keep the current subject choosable even if it has been archived.
+  if (!subjects.some((s) => s.id === (task.subjectId || ""))) subjects.push(subjectOf(data, task.subjectId));
+  const teamLocked = user.role === "team_leader";
   const { dialog, close } = openModal({
     title: "Edit task",
     maxWidth: "540px",
@@ -93,9 +99,25 @@ export function openEditTaskModal(task, onSave) {
           <textarea id="edit-task-desc" class="form-control" rows="3" maxlength="5000">${esc(task.description || "")}</textarea>
         </div>
         <div class="form-grid form-grid-2">
-          <div class="form-group">
+          ${
+            subjects.length > 1
+              ? `<div class="form-group">
+            <label class="form-label" for="edit-task-subject">Subject</label>
+            <select id="edit-task-subject" class="form-control">${subjectOptions(subjects, task.subjectId)}</select>
+          </div>`
+              : ""
+          }
+          ${
+            teamLocked
+              ? ""
+              : `<div class="form-group">
             <label class="form-label" for="edit-task-team">For</label>
             <select id="edit-task-team" class="form-control">${teamOptions(task.team)}</select>
+          </div>`
+          }
+          <div class="form-group">
+            <label class="form-label" for="edit-task-mode">How it's submitted</label>
+            <select id="edit-task-mode" class="form-control">${modeOptions(task.mode)}</select>
           </div>
           <div class="form-group">
             <label class="form-label" for="edit-task-due">Due date</label>
@@ -119,13 +141,15 @@ export function openEditTaskModal(task, onSave) {
     const next = {
       title: val("#edit-task-title"),
       description: val("#edit-task-desc"),
-      team: val("#edit-task-team"),
+      subjectId: subjects.length > 1 ? val("#edit-task-subject") : task.subjectId,
+      team: teamLocked ? task.team : val("#edit-task-team"),
+      mode: val("#edit-task-mode"),
       dueDate: val("#edit-task-due"),
       fileUrl: val("#edit-task-file"),
     };
     const fields = {};
     Object.entries(next).forEach(([k, v]) => {
-      if (String(v) !== String(task[k] || "")) fields[k] = v;
+      if (String(v || "") !== String(task[k] || (k === "mode" ? "individual" : ""))) fields[k] = v;
     });
     close();
     if (Object.keys(fields).length) onSave(fields);

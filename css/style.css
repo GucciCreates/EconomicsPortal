@@ -3268,3 +3268,74 @@ input[type='checkbox'] {
   padding-block: 0.15rem;
   letter-spacing: 0.3em;
 }
+
+/* ── Subjects, task parts and shared files ── */
+.subject-chip::before {
+  content: '';
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-right: 0.35rem;
+  border-radius: 50%;
+  background: var(--subject, var(--text-subtle));
+}
+.subject-blue {
+  --subject: var(--purple);
+}
+.subject-teal {
+  --subject: var(--teal);
+}
+.subject-amber {
+  --subject: var(--amber);
+}
+.subject-red {
+  --subject: var(--red);
+}
+.subject-violet {
+  --subject: #9a6ad6;
+}
+.subject-gray {
+  --subject: var(--text-subtle);
+}
+.subject-filter {
+  margin: 0 0 1rem;
+}
+.plain-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.list-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.list-row > div:first-child {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.list-row.is-mine {
+  border-left: 3px solid var(--marker);
+  padding-left: 0.7rem;
+}
+.inset-form {
+  margin-top: 1rem;
+}
+.parts-progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--teal);
+}
+[data-board] > section {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-color);
+}
+[data-board] > .pre-wrap {
+  margin: 0.6rem 0 1rem;
+}

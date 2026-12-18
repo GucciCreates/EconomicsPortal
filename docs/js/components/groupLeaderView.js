@@ -9,6 +9,7 @@ import { esc } from '../utils.js';
 import { createTabNav, openTabPanel } from './tabNav.js';
 import { cleanupQuizCountdowns } from './quizScheduler.js';
 import { countDoubtUpdates } from './doubtThread.js';
+import { countNewComments } from './taskBoard.js';
 import { loadLastSeen, markSeen, isNewer } from '../lastSeen.js';
 import { renderScoresTab } from './tabs/glScores.js';
 import { renderStudentsTab } from './tabs/glStudents.js';
@@ -115,15 +116,17 @@ export function renderGroupLeaderDashboard(container, user, data, onRefresh) {
 
   // "New since your last visit": a snapshot per render, so "New" pills stay
   // while you read; a tab's badge clears when you open it.
-  ctx.seen = loadLastSeen(user, ['announcements', 'doubts']);
+  ctx.seen = loadLastSeen(user, ['announcements', 'doubts', 'taskComments']);
   const badges = {
     updates: announcements.filter((a) => a.postedBy !== user.name && isNewer(a.timestamp, ctx.seen.announcements)).length,
     doubts: countDoubtUpdates(escalations, ctx.seen.doubts, user),
+    tasks: countNewComments(data, user, ctx.seen.taskComments),
   };
 
   function switchTab(id) {
     if (id === 'updates') markSeen(user, 'announcements');
     if (id === 'doubts') markSeen(user, 'doubts');
+    if (id === 'tasks') markSeen(user, 'taskComments');
     if (id in badges) tabNav.setBadge(id, 0);
     cleanupQuizCountdowns();
     const panel = openTabPanel(content, id, tabs);

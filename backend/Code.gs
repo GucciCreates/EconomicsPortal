@@ -1,5 +1,5 @@
 /**
- * EconomicsPortal — Backend (Google Apps Script) v6
+ * EconomicsPortal — Backend (Google Apps Script) v8
  * Account to use: bahriabatch30@gmail.com
  * Repo:           https://github.com/GucciCreates/EconomicsPortal
  *
@@ -23,6 +23,9 @@
  * - Every write is validated, done under a script lock, and recorded in the
  *   AuditLog sheet.
  *
+ * Subjects: marks, quizzes and the leaderboard are Economics only. Tasks and
+ * shared files can belong to other subjects, which the instructor never sees.
+ *
  * Owner functions to run from the Apps Script editor:
  *   setup()               — create/upgrade all tabs, seed the roster (safe to re-run)
  *   migratePins()         — convert plaintext PINs to hashes (setup() runs it too)
@@ -37,8 +40,15 @@
 // ─────────────────────────────────────────────────────────────────────────
 // CONFIG
 // ─────────────────────────────────────────────────────────────────────────
-const SCHEMA_VERSION = "8";
+const SCHEMA_VERSION = "9";
 const TEAMS = ["Shehroz", "Amina", "Ayesha", "Lareb"];
+// A blank subjectId on a task or shared file means Economics, so everything
+// saved before other subjects existed stays in Economics.
+const MAIN_SUBJECT = "Economics";
+const SUBJECT_COLORS = ["blue", "teal", "amber", "red", "violet", "gray"];
+const TASK_MODES = ["individual", "team"]; // team: one submission counts for the whole team
+const PART_STATUSES = ["todo", "doing", "done"];
+const RESOURCE_KINDS = ["notes", "slides", "past_paper", "doc", "other"];
 const LEADERBOARD_TOP = 5; // students see this many classmates on the leaderboard, plus themselves
 const ROLES = ["instructor", "group_leader", "assistant", "team_leader", "member"];
 const SESSION_DAYS = 7;
@@ -96,12 +106,16 @@ const SHEET_NAMES = {
   TEAM_MESSAGES:      "TeamMessages",
   MENTORSHIP:         "Mentorship",
   AUDIT_LOG:          "AuditLog",
+  SUBJECTS:           "Subjects",
+  TASK_PARTS:         "TaskParts",
+  TASK_COMMENTS:      "TaskComments",
+  RESOURCES:          "Resources",
 };
 
 const HEADERS = {
   Users:             ["name", "role", "team", "pinHash", "salt", "email", "reminders", "googleEmail", "issuedPin"],
   Marks:             ["id", "member", "team", "cycle", "mockNumber", "quizScore", "submission", "attendance", "previewDone", "peerRating", "punctual", "notes", "editedBy", "timestamp"],
-  Tasks:             ["id", "title", "description", "team", "dueDate", "fileUrl", "createdBy", "status", "timestamp"],
+  Tasks:             ["id", "title", "description", "team", "dueDate", "fileUrl", "createdBy", "status", "timestamp", "subjectId", "mode"],
   Submissions:       ["id", "taskId", "member", "team", "content", "fileUrl", "gradingRequested", "requestedBy", "reviewNotes", "timestamp"],
   Escalations:       ["id", "raisedBy", "team", "topic", "details", "severity", "status", "timestamp", "updatedAt", "closedBy"],
   EscalationReplies: ["id", "escalationId", "author", "role", "message", "timestamp"],
@@ -111,13 +125,20 @@ const HEADERS = {
   TeamMessages:      ["id", "team", "author", "message", "timestamp"],
   Mentorship:        ["id", "student", "mentor", "team", "milestones", "status", "assignedBy", "timestamp"],
   AuditLog:          ["id", "timestamp", "actor", "role", "action", "targetId", "details"],
+  Subjects:          ["id", "name", "teacher", "color", "archived", "createdBy", "timestamp"],
+  TaskParts:         ["id", "taskId", "team", "title", "owner", "dueDate", "status", "createdBy", "timestamp", "updatedAt"],
+  TaskComments:      ["id", "taskId", "team", "author", "role", "message", "timestamp"],
+  Resources:         ["id", "subjectId", "team", "title", "kind", "url", "addedBy", "timestamp"],
 };
 
 const LEADERS = ["group_leader", "instructor"];
 const LONG_PIN_ROLES = ["instructor", "group_leader", "assistant"];
 const MARK_EDITORS = ["group_leader", "instructor", "assistant"];
 const MARK_FIELDS = ["cycle", "mockNumber", "quizScore", "submission", "attendance", "previewDone", "peerRating", "punctual", "notes"];
-const TASK_FIELDS = ["title", "description", "team", "dueDate", "fileUrl"];
+const TASK_FIELDS = ["title", "description", "team", "dueDate", "fileUrl", "subjectId", "mode"];
+const SUBJECT_FIELDS = ["name", "teacher", "color", "archived"];
+const PART_FIELDS = ["title", "owner", "dueDate"];
+const TASK_MANAGERS = ["group_leader", "instructor", "team_leader"]; // assertCanManageTask() narrows this per task
 
 // ─────────────────────────────────────────────────────────────────────────
 // ACTION TABLE — who may call what. `write: true` runs under a script lock.
@@ -131,9 +152,21 @@ const ACTIONS = {
   editMark:               { fn: actionEditMark, write: true, roles: MARK_EDITORS },
   deleteMark:             { fn: actionDeleteMark, write: true, roles: ["instructor"] },
 
-  addTask:                { fn: actionAddTask, write: true, roles: LEADERS },
-  editTask:               { fn: actionEditTask, write: true, roles: LEADERS },
+  addTask:                { fn: actionAddTask, write: true, roles: TASK_MANAGERS },
+  editTask:               { fn: actionEditTask, write: true, roles: TASK_MANAGERS },
   updateTaskStatus:       { fn: actionUpdateTaskStatus, write: true, roles: ["group_leader", "instructor", "team_leader"] },
+
+  addSubject:             { fn: actionAddSubject, write: true, roles: ["group_leader"] },
+  editSubject:            { fn: actionEditSubject, write: true, roles: ["group_leader"] },
+
+  addTaskPart:            { fn: actionAddTaskPart, write: true, roles: ["group_leader", "team_leader"] },
+  editTaskPart:           { fn: actionEditTaskPart, write: true, roles: ["group_leader", "team_leader"] },
+  deleteTaskPart:         { fn: actionDeleteTaskPart, write: true, roles: ["group_leader", "team_leader"] },
+  updatePartStatus:       { fn: actionUpdatePartStatus, write: true, roles: ["group_leader", "assistant", "team_leader", "member"] },
+  addTaskComment:         { fn: actionAddTaskComment, write: true },
+  deleteTaskComment:      { fn: actionDeleteTaskComment, write: true },
+  addResource:            { fn: actionAddResource, write: true },
+  deleteResource:         { fn: actionDeleteResource, write: true },
 
   addSubmission:          { fn: actionAddSubmission, write: true },
   addEscalation:          { fn: actionAddEscalation, write: true },
@@ -894,8 +927,15 @@ function installEmailTriggers() {
 function sendDeadlineReminders() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const now = Date.now();
-  const tasks = readTable(ss, SHEET_NAMES.TASKS).rows.filter(t => String(t.status) !== "done" && dateOnly(t.dueDate));
+  const subjects = readTable(ss, SHEET_NAMES.SUBJECTS).rows;
+  const allTasks = readTable(ss, SHEET_NAMES.TASKS).rows.filter(t => String(t.status) !== "done" && !inArchivedSubject(subjects, t));
+  const tasks = allTasks.filter(t => dateOnly(t.dueDate));
+  const parts = readTable(ss, SHEET_NAMES.TASK_PARTS).rows.filter(pt => String(pt.status) !== "done" && dateOnly(pt.dueDate));
   const subs = readTable(ss, SHEET_NAMES.SUBMISSIONS).rows;
+  const dueWithinDay = v => {
+    const end = dueEnd(v);
+    return end >= now && end - now <= 24 * 60 * 60 * 1000;
+  };
   let sent = 0;
   readTable(ss, SHEET_NAMES.USERS).rows.forEach(u => {
     const on = u.reminders === true || String(u.reminders).toLowerCase() === "true";
@@ -903,17 +943,20 @@ function sendDeadlineReminders() {
     if (MailApp.getRemainingDailyQuota() <= EMAIL_MIN_QUOTA) return;
     const due = tasks.filter(t => {
       if (String(t.team) !== "ALL" && String(t.team) !== String(u.team)) return false;
-      const end = dueEnd(t.dueDate);
-      if (end < now || end - now > 24 * 60 * 60 * 1000) return false;
-      return !subs.some(s => String(s.taskId) === String(t.id) && normalizeName(s.member) === normalizeName(u.name));
+      return dueWithinDay(t.dueDate) && !hasSubmitted(t, subs, u);
+    }).map(t => ({ title: t.title, dueDate: t.dueDate, subject: subjectName(subjects, t.subjectId) }));
+    parts.forEach(pt => {
+      const t = allTasks.find(x => String(x.id) === String(pt.taskId));
+      if (!t || !dueWithinDay(pt.dueDate) || normalizeName(pt.owner) !== normalizeName(u.name) || hasSubmitted(t, subs, u)) return;
+      due.push({ title: "Your part of " + t.title + ": " + pt.title, dueDate: pt.dueDate, subject: subjectName(subjects, t.subjectId) });
     });
     if (!due.length) return;
     MailApp.sendEmail(
       String(u.email),
       "Due soon: " + due.map(t => t.title).join(", ").slice(0, 120),
-      "Hi " + firstName(u.name) + ",\n\nThese tasks are due by the end of " + dateOnly(due[0].dueDate) + " and you haven't submitted them yet:\n\n" +
-        due.map(t => "• " + t.title + " (due " + dateOnly(t.dueDate) + ")").join("\n") +
-        "\n\nSubmit them in EconomicsPortal: https://GucciCreates.github.io/EconomicsPortal/\n\n" +
+      "Hi " + firstName(u.name) + ",\n\nThese tasks are due by the end of " + dateOnly(due[0].dueDate) + " and aren't finished yet:\n\n" +
+        due.map(t => "• " + t.title + " (" + t.subject + ", due " + dateOnly(t.dueDate) + ")").join("\n") +
+        "\n\nOpen EconomicsPortal: https://GucciCreates.github.io/EconomicsPortal/\n\n" +
         "You get this email because you turned on deadline reminders. Turn them off under your name → Email reminders."
     );
     sent++;
@@ -933,7 +976,8 @@ function sendWeeklySummary() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const marks = readTable(ss, SHEET_NAMES.MARKS).rows;
   const escalations = readTable(ss, SHEET_NAMES.ESCALATIONS).rows;
-  const tasks = readTable(ss, SHEET_NAMES.TASKS).rows;
+  // Economics only: this email goes to the Economics instructor.
+  const tasks = readTable(ss, SHEET_NAMES.TASKS).rows.filter(t => !subjectIdOf(t));
   const subs = readTable(ss, SHEET_NAMES.SUBMISSIONS).rows;
   const roster = rosterFor(ss, null);
   const metrics = computeMemberMetrics(marks, escalations);
@@ -947,7 +991,7 @@ function sendWeeklySummary() {
     const end = dueEnd(t.dueDate);
     if (end > Date.now() || end < weekAgo) return;
     roster.filter(r => String(t.team) === "ALL" || String(t.team) === r.team).forEach(r => {
-      if (!subs.some(s => String(s.taskId) === String(t.id) && normalizeName(s.member) === normalizeName(r.name))) {
+      if (!hasSubmitted(t, subs, r)) {
         missing.push(r.name + " — " + t.title);
       }
     });
@@ -983,7 +1027,8 @@ function sanitizeUser(u) {
 
 function actionAuditLog(ss, session, params) {
   const limit = Math.min(1000, Math.max(1, Number(params.limit) || 500));
-  const rows = readTable(ss, SHEET_NAMES.AUDIT_LOG).rows.map(stripRow);
+  let rows = readTable(ss, SHEET_NAMES.AUDIT_LOG).rows.map(stripRow);
+  if (session.role === "instructor") rows = economicsEntriesOnly(ss, rows);
   rows.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
   return {
     ok: true,
@@ -993,6 +1038,24 @@ function actionAuditLog(ss, session, params) {
       return Object.assign({}, r, { details: details });
     }),
   };
+}
+
+/**
+ * The instructor's log leaves out other subjects. Entries about them carry a
+ * subjectId; older entries about a task that has since moved to another
+ * subject are found through the task and its submissions.
+ */
+function economicsEntriesOnly(ss, rows) {
+  const hidden = {};
+  readRows(ss, SHEET_NAMES.TASKS).forEach(t => { if (subjectIdOf(t)) hidden[String(t.id)] = true; });
+  readRows(ss, SHEET_NAMES.SUBMISSIONS).forEach(s => { if (hidden[String(s.taskId)]) hidden[String(s.id)] = true; });
+  return rows.filter(r => {
+    if (r.action === "addSubject" || r.action === "editSubject") return false;
+    const raw = String(r.details || "");
+    if (hidden[String(r.targetId)] || /"subjectId":"[^"]/.test(raw)) return false;
+    const about = raw.match(/"taskId":"([^"]+)"/);
+    return !(about && hidden[about[1]]);
+  });
 }
 
 function actionDashboard(ss, session) {
@@ -1010,9 +1073,27 @@ function buildDashboardFor(ss, session) {
   const me = normalizeName(session.name);
   const isMe = v => normalizeName(v) === me;
 
-  const tasks = readRows(ss, SHEET_NAMES.TASKS).map(stripRow).map(t => Object.assign(t, { dueDate: dateOnly(t.dueDate) }));
+  // Other subjects are hidden from the instructor, and archived subjects from
+  // students and team leaders. Everything attached to a hidden task goes too.
+  const seesAll = role === "group_leader" || role === "assistant";
+  const allSubjects = readRows(ss, SHEET_NAMES.SUBJECTS).map(stripRow).map(x => Object.assign(x, { archived: isTrue(x.archived) }));
+  const subjects = role === "instructor" ? [] : allSubjects.filter(x => seesAll || !x.archived);
+  const canSee = row => seesAll || (role === "instructor" ? !subjectIdOf(row) : !inArchivedSubject(allSubjects, row));
+  const hiddenTasks = {};
+  const tasks = readRows(ss, SHEET_NAMES.TASKS).map(stripRow)
+    .map(t => Object.assign(t, { dueDate: dateOnly(t.dueDate), subjectId: subjectIdOf(t), mode: taskMode(t) }))
+    .filter(t => {
+      if (canSee(t)) return true;
+      hiddenTasks[String(t.id)] = true;
+      return false;
+    });
+  const onVisibleTask = row => !hiddenTasks[String(row.taskId)];
   const marks = readRows(ss, SHEET_NAMES.MARKS).map(stripRow);
-  const subs = readRows(ss, SHEET_NAMES.SUBMISSIONS).map(stripRow);
+  const subs = readRows(ss, SHEET_NAMES.SUBMISSIONS).map(stripRow).filter(onVisibleTask);
+  const taskParts = readRows(ss, SHEET_NAMES.TASK_PARTS).map(stripRow).filter(onVisibleTask)
+    .map(x => Object.assign(x, { dueDate: dateOnly(x.dueDate) }));
+  const taskComments = readRows(ss, SHEET_NAMES.TASK_COMMENTS).map(stripRow).filter(onVisibleTask);
+  const resources = readRows(ss, SHEET_NAMES.RESOURCES).map(stripRow).filter(canSee);
   const replies = readRows(ss, SHEET_NAMES.ESCALATION_REPLIES).map(stripRow);
   const escalations = readRows(ss, SHEET_NAMES.ESCALATIONS).map(stripRow).map(es =>
     Object.assign(es, { replies: replies.filter(r => String(r.escalationId) === String(es.id)) })
@@ -1033,6 +1114,10 @@ function buildDashboardFor(ss, session) {
   if (role === "group_leader" || role === "instructor" || role === "assistant") {
     const out = {
       tasks: tasks,
+      subjects: subjects,
+      taskParts: taskParts,
+      taskComments: taskComments,
+      resources: resources,
       marks: marks,
       submissions: subs,
       escalations: escalations,
@@ -1059,6 +1144,10 @@ function buildDashboardFor(ss, session) {
     });
     return {
       tasks: tasks.filter(t => t.team === team || t.team === "ALL"),
+      subjects: subjects,
+      taskParts: taskParts.filter(x => x.team === team),
+      taskComments: taskComments.filter(x => x.team === team),
+      resources: resources.filter(x => x.team === team || x.team === "ALL"),
       marks: marks.filter(m => m.team === team),
       submissions: subs.filter(s => s.team === team),
       escalations: escalations.filter(es => es.team === team),
@@ -1091,11 +1180,16 @@ function buildDashboardFor(ss, session) {
   });
   return {
     tasks: tasks.filter(t => t.team === team || t.team === "ALL"),
+    subjects: subjects,
+    taskParts: taskParts.filter(x => x.team === team),
+    taskComments: taskComments.filter(x => x.team === team),
+    resources: resources.filter(x => x.team === team || x.team === "ALL"),
     myMarks: myMarks,
     marks: myMarks,
     teamAverage: teamAverages[team] !== undefined ? teamAverages[team] : null,
     teamAverages: teamAverages,
-    mySubmissions: subs.filter(s => isMe(s.member)),
+    // On a team task, a teammate's submission is mine too.
+    mySubmissions: subs.filter(s => isMe(s.member) || (s.team === team && tasks.some(t => t.mode === "team" && String(t.id) === String(s.taskId)))),
     myMetrics: myMetricsKey ? metrics[myMetricsKey] : null,
     memberMetrics: leaderboard,
     leaderboardSize: ranked.length,
@@ -1187,8 +1281,75 @@ function validateMarkFields(p, isNew) {
   return out;
 }
 
+function subjectIdOf(row) {
+  return String(row.subjectId || "");
+}
+
+function taskMode(task) {
+  return String(task.mode) === "team" ? "team" : "individual";
+}
+
+function isTrue(v) {
+  return v === true || String(v).toLowerCase() === "true";
+}
+
+function inArchivedSubject(subjects, row) {
+  const id = subjectIdOf(row);
+  return id !== "" && subjects.some(x => String(x.id) === id && isTrue(x.archived));
+}
+
+function subjectName(subjects, id) {
+  if (!id) return MAIN_SUBJECT;
+  const found = subjects.find(x => String(x.id) === String(id));
+  return found ? String(found.name) : "Other subject";
+}
+
+/** Has this person's work for the task been handed in? On a team task, anyone on the team counts. */
+function hasSubmitted(task, subs, person) {
+  return subs.some(s => String(s.taskId) === String(task.id) &&
+    (taskMode(task) === "team" ? String(s.team) === String(person.team) : normalizeName(s.member) === normalizeName(person.name)));
+}
+
+/** Marks a log entry as being about another subject (nothing for Economics). */
+function about(row, details) {
+  const id = subjectIdOf(row);
+  return Object.assign({}, details, id ? { subjectId: id } : {});
+}
+
+/** The instructor manages Economics; team leaders manage other subjects for their own team. */
+function assertCanManageTask(session, task) {
+  const other = subjectIdOf(task) !== "";
+  if (session.role === "instructor" && other) {
+    throw apiError("The instructor can only manage Economics tasks.", "FORBIDDEN");
+  }
+  if (session.role === "team_leader") {
+    if (!other) throw apiError("Economics tasks are set by the instructor and the group leader. Choose another subject.", "FORBIDDEN");
+    if (String(task.team) !== session.team) throw apiError("Team leaders can only assign tasks to their own team.", "FORBIDDEN");
+  }
+}
+
+/** A task this person is allowed to open. */
+function findTaskFor(ss, session, id) {
+  const task = findRowById(ss, SHEET_NAMES.TASKS, id);
+  if (session.role === "instructor" && subjectIdOf(task)) {
+    throw apiError("The instructor can only open Economics tasks.", "FORBIDDEN");
+  }
+  if ((session.role === "team_leader" || session.role === "member") && String(task.team) !== "ALL" && String(task.team) !== session.team) {
+    throw apiError("This task is not assigned to your team.", "FORBIDDEN");
+  }
+  return task;
+}
+
+/** Whose copy of the task is being worked on. Students and team leaders: always their own team. */
+function workTeam(session, task, requested) {
+  if (session.role === "team_leader" || session.role === "member") return session.team;
+  return String(task.team) !== "ALL" ? String(task.team) : teamOnly(requested);
+}
+
 function actionAddTask(ss, session, p) {
-  const row = Object.assign({ id: newId() }, validateTaskFields(p, true), {
+  const fields = validateTaskFields(ss, p, true);
+  assertCanManageTask(session, fields);
+  const row = Object.assign({ id: newId() }, fields, {
     createdBy: session.name,
     status: "open",
     timestamp: new Date(),
@@ -1199,16 +1360,33 @@ function actionAddTask(ss, session, p) {
 }
 
 function actionEditTask(ss, session, p) {
-  const fields = validateTaskFields(pick(p.fields || {}, TASK_FIELDS), false);
+  const fields = validateTaskFields(ss, pick(p.fields || {}, TASK_FIELDS), false);
   if (!Object.keys(fields).length) throw apiError("Nothing to change.", "VALIDATION");
+  const task = findRowById(ss, SHEET_NAMES.TASKS, p.id);
+  assertCanManageTask(session, task);
+  assertCanManageTask(session, Object.assign({}, task, fields));
+  if (session.role === "team_leader" && normalizeName(task.createdBy) !== normalizeName(session.name)) {
+    throw apiError("Team leaders can only edit tasks they created.", "FORBIDDEN");
+  }
+  const modeChanges = fields.mode !== undefined && fields.mode !== taskMode(task);
+  if (modeChanges && readRows(ss, SHEET_NAMES.SUBMISSIONS).some(s => String(s.taskId) === String(task.id))) {
+    throw apiError("Work has already been submitted, so you can't change how this task is submitted.", "VALIDATION");
+  }
+  const parts = readRows(ss, SHEET_NAMES.TASK_PARTS).filter(x => String(x.taskId) === String(task.id));
+  if (modeChanges && parts.length) {
+    throw apiError("This task is split into parts. Remove the parts before changing how it's submitted.", "VALIDATION");
+  }
+  if (fields.team !== undefined && fields.team !== "ALL" && parts.some(x => String(x.team) !== fields.team)) {
+    throw apiError("Another team has split this task into parts, so it can't be moved to one team.", "VALIDATION");
+  }
   const before = updateRowById(ss, SHEET_NAMES.TASKS, p.id, fields);
   const changedBefore = {};
   Object.keys(fields).forEach(k => { changedBefore[k] = before[k]; });
-  audit(ss, session, "editTask", p.id, { before: changedBefore, after: fields });
+  audit(ss, session, "editTask", p.id, about(task, { before: changedBefore, after: fields }));
   return { ok: true };
 }
 
-function validateTaskFields(p, isNew) {
+function validateTaskFields(ss, p, isNew) {
   const out = {};
   const has = k => isNew || Object.prototype.hasOwnProperty.call(p, k);
   if (has("title")) out.title = text(p.title, MAX_TITLE, "Title", true);
@@ -1216,17 +1394,29 @@ function validateTaskFields(p, isNew) {
   if (has("team")) out.team = teamOrAll(p.team);
   if (has("dueDate")) out.dueDate = dateField(p.dueDate, "Due date", false);
   if (has("fileUrl")) out.fileUrl = urlField(p.fileUrl);
+  if (has("subjectId")) out.subjectId = subjectField(ss, p.subjectId);
+  if (has("mode")) out.mode = oneOf(p.mode, TASK_MODES, "How it's submitted", "individual");
   return out;
+}
+
+/** Blank is Economics; anything else must be a subject that is in use. */
+function subjectField(ss, v) {
+  const id = text(v, MAX_SHORT, "Subject", false);
+  if (!id) return "";
+  const found = readRows(ss, SHEET_NAMES.SUBJECTS).find(x => String(x.id) === id);
+  if (!found) throw apiError("Choose a subject from the list.", "VALIDATION");
+  if (isTrue(found.archived)) throw apiError("That subject is archived. Restore it first.", "VALIDATION");
+  return id;
 }
 
 function actionUpdateTaskStatus(ss, session, p) {
   const status = oneOf(p.status, ["open", "done"], "Status");
-  const task = findRowById(ss, SHEET_NAMES.TASKS, p.id);
+  const task = findTaskFor(ss, session, p.id);
   if (session.role === "team_leader" && String(task.team) !== session.team) {
     throw apiError("Team leaders can only update their own team's tasks.", "FORBIDDEN");
   }
   updateRowById(ss, SHEET_NAMES.TASKS, p.id, { status: status });
-  audit(ss, session, "updateTaskStatus", p.id, { before: { status: task.status }, after: { status: status } });
+  audit(ss, session, "updateTaskStatus", p.id, about(task, { before: { status: task.status }, after: { status: status } }));
   return { ok: true };
 }
 
@@ -1235,6 +1425,10 @@ function actionAddSubmission(ss, session, p) {
   const task = findRowById(ss, SHEET_NAMES.TASKS, p.taskId);
   if (String(task.team) !== "ALL" && String(task.team) !== session.team) {
     throw apiError("This task is not assigned to your team.", "FORBIDDEN");
+  }
+  if (taskMode(task) === "team") {
+    const earlier = readRows(ss, SHEET_NAMES.SUBMISSIONS).find(s => String(s.taskId) === String(task.id) && String(s.team) === session.team);
+    if (earlier) throw apiError(earlier.member + " has already submitted this for your team.", "VALIDATION");
   }
   const row = {
     id: newId(),
@@ -1249,8 +1443,182 @@ function actionAddSubmission(ss, session, p) {
     timestamp: new Date(),
   };
   appendObject(getSheet(ss, SHEET_NAMES.SUBMISSIONS), row);
-  audit(ss, session, "addSubmission", row.id, { taskId: row.taskId });
+  audit(ss, session, "addSubmission", row.id, about(task, { taskId: row.taskId }));
   return { ok: true, id: row.id };
+}
+
+// ── Subjects ─────────────────────────────────────────────────────────────
+function actionAddSubject(ss, session, p) {
+  const row = Object.assign({ id: newId() }, validateSubjectFields(ss, p, null), {
+    archived: false,
+    createdBy: session.name,
+    timestamp: new Date(),
+  });
+  appendObject(getSheet(ss, SHEET_NAMES.SUBJECTS), row);
+  audit(ss, session, "addSubject", row.id, { title: row.name });
+  return { ok: true, id: row.id };
+}
+
+function actionEditSubject(ss, session, p) {
+  const before = findRowById(ss, SHEET_NAMES.SUBJECTS, p.id);
+  const fields = validateSubjectFields(ss, pick(p.fields || {}, SUBJECT_FIELDS), before);
+  if (!Object.keys(fields).length) throw apiError("Nothing to change.", "VALIDATION");
+  updateRowById(ss, SHEET_NAMES.SUBJECTS, p.id, fields);
+  const changedBefore = {};
+  Object.keys(fields).forEach(k => { changedBefore[k] = before[k]; });
+  audit(ss, session, "editSubject", p.id, { member: String(before.name), before: changedBefore, after: fields });
+  return { ok: true };
+}
+
+/** `existing` is the subject being edited, or null for a new one. */
+function validateSubjectFields(ss, p, existing) {
+  const out = {};
+  const has = k => !existing || Object.prototype.hasOwnProperty.call(p, k);
+  if (has("name")) {
+    out.name = text(p.name, 60, "Subject name", true);
+    const key = out.name.toLowerCase();
+    const taken = key === MAIN_SUBJECT.toLowerCase() || readRows(ss, SHEET_NAMES.SUBJECTS)
+      .some(x => String(x.name).toLowerCase() === key && !(existing && String(x.id) === String(existing.id)));
+    if (taken) throw apiError("There is already a subject with that name.", "VALIDATION");
+  }
+  if (has("teacher")) out.teacher = text(p.teacher, MAX_SHORT, "Teacher", false);
+  if (has("color")) out.color = oneOf(p.color, SUBJECT_COLORS, "Colour", "blue");
+  if (existing && has("archived")) out.archived = isTrue(p.archived);
+  return out;
+}
+
+// ── Working together on a task ───────────────────────────────────────────
+function validatePartFields(ss, p, isNew, team) {
+  const out = {};
+  const has = k => isNew || Object.prototype.hasOwnProperty.call(p, k);
+  if (has("title")) out.title = text(p.title, MAX_TITLE, "Part", true);
+  if (has("owner")) {
+    const owner = findUser(ss, p.owner);
+    if (!owner || String(owner.user.team) !== team) throw apiError("Choose someone from Team " + team + ".", "VALIDATION");
+    out.owner = String(owner.user.name);
+  }
+  if (has("dueDate")) out.dueDate = dateField(p.dueDate, "Due date", false);
+  return out;
+}
+
+function actionAddTaskPart(ss, session, p) {
+  const task = findTaskFor(ss, session, p.taskId);
+  if (taskMode(task) !== "team") throw apiError("Only a task with one submission per team can be split into parts.", "VALIDATION");
+  const team = workTeam(session, task, p.team);
+  const now = new Date();
+  const row = Object.assign({ id: newId(), taskId: String(task.id), team: team }, validatePartFields(ss, p, true, team), {
+    status: "todo",
+    createdBy: session.name,
+    timestamp: now,
+    updatedAt: now,
+  });
+  appendObject(getSheet(ss, SHEET_NAMES.TASK_PARTS), row);
+  audit(ss, session, "addTaskPart", row.id, about(task, { taskId: row.taskId, title: row.title, member: row.owner }));
+  return { ok: true, id: row.id };
+}
+
+/** The part and its task, if this person may work with them. */
+function findPartFor(ss, session, id) {
+  const part = findRowById(ss, SHEET_NAMES.TASK_PARTS, id);
+  if (session.role !== "group_leader" && String(part.team) !== session.team) {
+    throw apiError("This part belongs to another team.", "FORBIDDEN");
+  }
+  return { part: part, task: findTaskFor(ss, session, part.taskId) };
+}
+
+function actionEditTaskPart(ss, session, p) {
+  const found = findPartFor(ss, session, p.id);
+  const fields = validatePartFields(ss, pick(p.fields || {}, PART_FIELDS), false, String(found.part.team));
+  if (!Object.keys(fields).length) throw apiError("Nothing to change.", "VALIDATION");
+  const before = {};
+  Object.keys(fields).forEach(k => { before[k] = found.part[k]; });
+  updateRowById(ss, SHEET_NAMES.TASK_PARTS, p.id, Object.assign({ updatedAt: new Date() }, fields));
+  audit(ss, session, "editTaskPart", p.id, about(found.task, { taskId: String(found.task.id), before: before, after: fields }));
+  return { ok: true };
+}
+
+function actionDeleteTaskPart(ss, session, p) {
+  const found = findPartFor(ss, session, p.id);
+  const before = deleteRowById(ss, SHEET_NAMES.TASK_PARTS, p.id);
+  audit(ss, session, "deleteTaskPart", p.id, about(found.task, { taskId: String(found.task.id), before: before }));
+  return { ok: true };
+}
+
+function actionUpdatePartStatus(ss, session, p) {
+  const found = findPartFor(ss, session, p.id);
+  const leads = session.role === "group_leader" || session.role === "team_leader";
+  if (!leads && normalizeName(found.part.owner) !== normalizeName(session.name)) {
+    throw apiError("Only " + found.part.owner + " or a team leader can update this part.", "FORBIDDEN");
+  }
+  const status = oneOf(p.status, PART_STATUSES, "Status");
+  updateRowById(ss, SHEET_NAMES.TASK_PARTS, p.id, { status: status, updatedAt: new Date() });
+  audit(ss, session, "updatePartStatus", p.id, about(found.task, {
+    taskId: String(found.task.id), before: { status: found.part.status }, after: { status: status },
+  }));
+  return { ok: true };
+}
+
+function actionAddTaskComment(ss, session, p) {
+  const task = findTaskFor(ss, session, p.taskId);
+  const row = {
+    id: newId(),
+    taskId: String(task.id),
+    team: workTeam(session, task, p.team),
+    author: session.name,
+    role: session.role,
+    message: text(p.message, MAX_BODY, "Comment", true),
+    timestamp: new Date(),
+  };
+  appendObject(getSheet(ss, SHEET_NAMES.TASK_COMMENTS), row);
+  audit(ss, session, "addTaskComment", row.id, about(task, { taskId: row.taskId, team: row.team }));
+  return { ok: true, id: row.id };
+}
+
+function actionDeleteTaskComment(ss, session, p) {
+  const comment = findRowById(ss, SHEET_NAMES.TASK_COMMENTS, p.id);
+  const task = findTaskFor(ss, session, comment.taskId);
+  const mine = normalizeName(comment.author) === normalizeName(session.name);
+  const leads = session.role === "group_leader" || (session.role === "team_leader" && String(comment.team) === session.team);
+  if (!mine && !leads) throw apiError("You can only delete your own comments.", "FORBIDDEN");
+  const before = deleteRowById(ss, SHEET_NAMES.TASK_COMMENTS, p.id);
+  audit(ss, session, "deleteTaskComment", p.id, about(task, { taskId: String(task.id), before: before }));
+  return { ok: true };
+}
+
+// ── Shared files (links only; the files stay where they are) ─────────────
+function actionAddResource(ss, session, p) {
+  const row = {
+    id: newId(),
+    subjectId: "",
+    team: "",
+    title: text(p.title, MAX_TITLE, "Title", true),
+    kind: oneOf(p.kind, RESOURCE_KINDS, "Type", "other"),
+    url: urlField(p.url),
+    addedBy: session.name,
+    timestamp: new Date(),
+  };
+  if (!row.url) throw apiError("Link is required.", "VALIDATION");
+  row.subjectId = subjectField(ss, p.subjectId);
+  row.team = teamOrAll(p.team);
+  if (session.role === "instructor" && row.subjectId) throw apiError("The instructor can only share Economics files.", "FORBIDDEN");
+  if ((session.role === "team_leader" || session.role === "member") && row.team !== session.team) {
+    throw apiError("You can only share files with your own team.", "FORBIDDEN");
+  }
+  appendObject(getSheet(ss, SHEET_NAMES.RESOURCES), row);
+  audit(ss, session, "addResource", row.id, about(row, { title: row.title, team: row.team }));
+  return { ok: true, id: row.id };
+}
+
+function actionDeleteResource(ss, session, p) {
+  const res = findRowById(ss, SHEET_NAMES.RESOURCES, p.id);
+  const mine = normalizeName(res.addedBy) === normalizeName(session.name);
+  const leads = session.role === "group_leader" ||
+    (session.role === "instructor" && !subjectIdOf(res)) ||
+    (session.role === "team_leader" && String(res.team) === session.team);
+  if (!mine && !leads) throw apiError("You can only remove files you shared.", "FORBIDDEN");
+  const before = deleteRowById(ss, SHEET_NAMES.RESOURCES, p.id);
+  audit(ss, session, "deleteResource", p.id, about(res, { before: before }));
+  return { ok: true };
 }
 
 function actionAddEscalation(ss, session, p) {
@@ -1442,7 +1810,7 @@ function actionRequestGrading(ss, session, p) {
     requestedBy: session.name,
     reviewNotes: text(p.reviewNotes, 1000, "Review notes", false),
   });
-  audit(ss, session, "requestGrading", p.submissionId, { member: sub.member });
+  audit(ss, session, "requestGrading", p.submissionId, { member: sub.member, taskId: String(sub.taskId) });
   return { ok: true };
 }
 

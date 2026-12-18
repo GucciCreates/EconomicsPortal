@@ -16,21 +16,22 @@ Names and PINs live only in the private Google Sheet. Each person gets their PIN
 
 | Role | What they can do |
 | :--- | :--- |
-| **Instructor** | Everything the group leader can see; edit and **delete** marks; reset PINs; activity log |
-| **Group leader** | Assign tasks, enter and edit marks, announcements, quizzes, support plans, resolve doubts, reset PINs, activity log |
+| **Instructor** | Everything in **Economics** the group leader can see; edit and **delete** marks; reset PINs; activity log |
+| **Group leader** | Add subjects, assign tasks in any subject, split team tasks, enter and edit marks, announcements, quizzes, support plans, resolve doubts, reset PINs, activity log |
 | **Assistant** | Enter and edit marks, reply to doubts, view everything |
-| **Team leader** | Record marks, forward submissions for grading, team notices, reply to team doubts, submission tracker — **own team only** |
-| **Student** | Submit work, set a goal, ask doubts, see **own** marks, and the leaderboard top 5 plus their own place |
+| **Team leader** | Assign tasks in other subjects, split team tasks into parts, record marks, forward submissions for grading, team notices, reply to team doubts, submission tracker — **own team only** |
+| **Student** | Submit work, update their part of a team task, comment and share files with their team, set a goal, ask doubts, see **own** marks, and the leaderboard top 5 plus their own place |
 
 ---
 
-## 🔐 Security model (v7)
+## 🔐 Security model (v8)
 
 - **Sign in with Google (optional, free).** Google's button gives the browser a signed ID token. The backend asks Google's tokeninfo endpoint whether it is genuine, issued for this portal's client ID, unexpired and for a verified address, then matches it to the `googleEmail` column. No API key or billing.
 - **Old published PINs are refused.** The PINs printed in the first README can't be used to sign in or be chosen again.
 - **Signed sessions.** Signing in with name + PIN (or Google) returns a session token signed with HMAC-SHA256 (secret kept in the Apps Script project's Script Properties, never in code). Tokens are renewed automatically while in use and expire after 7 days without use.
 - **The server decides who you are.** Every request carries the token, and the backend looks up name, role and team in the Users sheet. Anything the browser claims is ignored.
 - **Scoped access.** Team leaders can only act on their own team; students only on themselves. Students receive only their own marks plus a leaderboard summary of classmates.
+- **Other subjects are private from the instructor.** The server leaves them out of the instructor's dashboard, activity log and weekly email. Parts and comments are visible only to that team, the group leader and the assistant (and the instructor, in Economics).
 - **PINs** are 4–8 digits, stored as salted SHA-256 hashes and never sent to the browser. The instructor, group leader and assistant must choose at least 6 digits. Changing or resetting a PIN signs that person out everywhere.
 - **Login locks that can't be used against you.** Wrong PINs for a name lock it for 1, then 5, 15 and 60 minutes. A device that has signed in as that person before keeps its own counter, so guesses from elsewhere can't lock the real person out. Every lock is in the AuditLog, and a locked leader account emails the owner (at most once a day).
 - **Content Security Policy.** The page may only load code from this site and talk to Google Fonts and the Apps Script backend.
@@ -46,6 +47,9 @@ Names and PINs live only in the private Google Sheet. Each person gets their PIN
 - **Role dashboards** with six tabs each (instructor, group leader, assistant, team leader, student).
 - **Marks ledger** grouped by unit (newest first), filters, report cards (print/PDF), CSV export, charts and leaderboards. On phones each mark is a compact card.
 - **Quick mark entry:** remembers the last unit, Enter moves to the next field, "Save and add another".
+- **Other subjects:** tasks and files for any course, with a subject filter. Marks, quizzes and the leaderboard are Economics only.
+- **Team tasks:** one submission for the whole team, parts with an owner and a status, and team-only comments.
+- **Shared files:** links to notes, slides and past papers, for the class or one team.
 - **Tasks & submissions** with a tracker of who is on time, late or missing.
 - **"This week"** deadline strip for students; "New" badges since your last visit.
 - **Doubts with replies**, announcements, quiz countdowns, goals, team noticeboard, support plans.
