@@ -7,12 +7,17 @@ import { apiRequestGrading } from '../../api.js';
 import { esc, linkHtml } from '../../utils.js';
 import { timeHtml } from '../../dates.js';
 import { openModal } from '../modal.js';
+import { subjectChip } from '../subjects.js';
 import { bindActions, runAction, alertHtml, emptyState } from '../ui.js';
 
 export function renderSubmissionsTab(panel, ctx) {
   const { user, data, onRefresh, submissions } = ctx;
   const tasks = data.tasks || [];
-  const taskTitle = (id) => (tasks.find((t) => String(t.id) === String(id)) || {}).title || 'Removed task';
+  const taskCell = (id) => {
+    const t = tasks.find((x) => String(x.id) === String(id));
+    if (!t) return 'Removed task';
+    return `${esc(t.title)} ${subjectChip(data, t.subjectId)}${t.mode === 'team' ? ' <span class="muted small">for the team</span>' : ''}`;
+  };
   const list = [...submissions].sort((a, b) => Number(Boolean(a.gradingRequested)) - Number(Boolean(b.gradingRequested)) || new Date(b.timestamp) - new Date(a.timestamp));
 
   panel.innerHTML = `
@@ -36,7 +41,7 @@ export function renderSubmissionsTab(panel, ctx) {
                 return `
             <tr>
               <td data-label="Student"><strong>${esc(s.member)}</strong></td>
-              <td data-label="Task">${esc(taskTitle(s.taskId))}</td>
+              <td data-label="Task">${taskCell(s.taskId)}</td>
               <td data-label="What they sent">${esc(s.content || '—')}</td>
               <td data-label="File">${linkHtml(s.fileUrl, 'Open', '', '<span class="muted">No file</span>')}</td>
               <td data-label="When" class="nowrap">${timeHtml(s.timestamp)}</td>

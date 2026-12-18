@@ -10,6 +10,7 @@ import { getScoreBand } from './metricsPanel.js';
 import { createTabNav, openTabPanel } from './tabNav.js';
 import { cleanupQuizCountdowns } from './quizScheduler.js';
 import { countDoubtUpdates } from './doubtThread.js';
+import { countNewComments } from './taskBoard.js';
 import { loadLastSeen, markSeen, isNewer } from '../lastSeen.js';
 import { renderTeamTab } from './tabs/tlTeam.js';
 import { renderSubmissionsTab } from './tabs/tlSubmissions.js';
@@ -84,15 +85,17 @@ export function renderTeamLeaderDashboard(container, user, data, onRefresh) {
     { id: 'class', label: 'Class', count: announcements.length + quizzes.length },
   ];
 
-  ctx.seen = loadLastSeen(user, ['announcements', 'doubts']);
+  ctx.seen = loadLastSeen(user, ['announcements', 'doubts', 'taskComments']);
   const badges = {
     class: announcements.filter((a) => isNewer(a.timestamp, ctx.seen.announcements)).length,
     doubts: countDoubtUpdates(escalations, ctx.seen.doubts, user),
+    tasks: countNewComments(data, user, ctx.seen.taskComments),
   };
 
   function switchTab(id) {
     if (id === 'class') markSeen(user, 'announcements');
     if (id === 'doubts') markSeen(user, 'doubts');
+    if (id === 'tasks') markSeen(user, 'taskComments');
     if (id in badges) tabNav.setBadge(id, 0);
     cleanupQuizCountdowns();
     const panel = openTabPanel(content, id, tabs);

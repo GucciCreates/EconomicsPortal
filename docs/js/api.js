@@ -233,6 +233,20 @@ export const apiAddSubmission = (payload) => call('addSubmission', payload);
 export const apiRequestGrading = (payload) => call('requestGrading', payload);
 
 // ─────────────────────────────────────────────────────────────────────────────
+// SUBJECTS, TEAMWORK & SHARED FILES
+// ─────────────────────────────────────────────────────────────────────────────
+export const apiAddSubject = (payload) => call('addSubject', payload);
+export const apiEditSubject = (id, fields) => call('editSubject', { id, fields });
+export const apiAddTaskPart = (payload) => call('addTaskPart', payload);
+export const apiEditTaskPart = (id, fields) => call('editTaskPart', { id, fields });
+export const apiDeleteTaskPart = (id) => call('deleteTaskPart', { id });
+export const apiUpdatePartStatus = (id, status) => call('updatePartStatus', { id, status });
+export const apiAddTaskComment = (payload) => call('addTaskComment', payload);
+export const apiDeleteTaskComment = (id) => call('deleteTaskComment', { id });
+export const apiAddResource = (payload) => call('addResource', payload);
+export const apiDeleteResource = (id) => call('deleteResource', { id });
+
+// ─────────────────────────────────────────────────────────────────────────────
 // DOUBTS & ESCALATIONS
 // ─────────────────────────────────────────────────────────────────────────────
 export const apiAddEscalation = (payload) => call('addEscalation', payload);

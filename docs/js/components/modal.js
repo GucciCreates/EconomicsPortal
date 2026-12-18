@@ -78,11 +78,11 @@ export function enhanceModal(overlay, close) {
 }
 
 /**
- * @param {{ title: string, bodyHtml: string, maxWidth?: string }} opts
+ * @param {{ title: string, bodyHtml: string, maxWidth?: string, onClose?: () => void }} opts
  *   bodyHtml is trusted markup (escape any data you put in it).
  * @returns {{ overlay: HTMLElement, dialog: HTMLElement, close: () => void }}
  */
-export function openModal({ title, bodyHtml, maxWidth = '440px' }) {
+export function openModal({ title, bodyHtml, maxWidth = '440px', onClose = null }) {
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
   const titleId = `modal-title-${++modalSeq}`;
@@ -95,7 +95,11 @@ export function openModal({ title, bodyHtml, maxWidth = '440px' }) {
       <div class="modal-body">${bodyHtml}</div>
     </div>
   `;
-  const close = () => overlay.remove();
+  const close = () => {
+    if (!overlay.isConnected) return;
+    overlay.remove();
+    if (onClose) onClose();
+  };
   overlay.addEventListener('click', (e) => {
     if (e.target === overlay || e.target.closest('[data-modal-close]')) close();
   });

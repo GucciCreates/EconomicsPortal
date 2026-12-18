@@ -10,6 +10,7 @@ import { renderSparkline } from '../charts.js';
 import { openReportCardModal } from '../reportCardModal.js';
 import { dueDeadline } from '../submissionTracker.js';
 import { isNewer, markSeen } from '../../lastSeen.js';
+import { subjectOf } from '../subjects.js';
 import { bindActions, emptyState, sameName } from '../ui.js';
 
 export function renderMyScoresTab(panel, ctx) {
@@ -24,7 +25,7 @@ export function renderMyScoresTab(panel, ctx) {
   markSeen(user, 'teamMessages');
 
   panel.innerHTML = `
-    ${deadlineStrip(tasks, quizzes, submittedIds, isOverdue)}
+    ${deadlineStrip(tasks, quizzes, submittedIds, isOverdue, data, user)}
 
     ${
       notice
@@ -105,7 +106,7 @@ export function renderMyScoresTab(panel, ctx) {
   });
 }
 
-function deadlineStrip(tasks, quizzes, submittedIds, isOverdue) {
+function deadlineStrip(tasks, quizzes, submittedIds, isOverdue, data, user) {
   const now = new Date();
   const weekAhead = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
   const overdue = tasks.filter(isOverdue);
@@ -114,12 +115,18 @@ function deadlineStrip(tasks, quizzes, submittedIds, isOverdue) {
     .map((t) => ({ t, when: dueDeadline(t.dueDate) }))
     .filter(({ when }) => when && when >= now && when <= weekAhead)
     .sort((a, b) => a.when - b.when);
+  const partsSoon = (data.taskParts || [])
+    .filter((p) => p.status !== 'done' && sameName(p.owner, user.name) && !submittedIds.has(String(p.taskId)))
+    .map((p) => ({ p, t: tasks.find((t) => String(t.id) === String(p.taskId)), when: dueDeadline(p.dueDate) }))
+    .filter(({ t, when }) => t && t.status !== 'done' && when && when <= weekAhead)
+    .sort((a, b) => a.when - b.when);
+  const inSubjectName = (t) => ((data.subjects || []).length ? ` · ${subjectOf(data, t.subjectId).name}` : '');
   const quizSoon = quizzes
     .map((q) => ({ q, when: new Date(q.scheduledAt) }))
     .filter(({ when }) => when >= now && when <= weekAhead)
     .sort((a, b) => a.when - b.when);
 
-  if (!overdue.length && !dueSoon.length && !quizSoon.length) {
+  if (!overdue.length && !dueSoon.length && !partsSoon.length && !quizSoon.length) {
     return `<section class="card" aria-labelledby="deadline-strip-title">
       <h3 class="card-title" id="deadline-strip-title">This week</h3>
       <p class="muted">Nothing due in the next 7 days.</p>
@@ -139,8 +146,19 @@ function deadlineStrip(tasks, quizzes, submittedIds, isOverdue) {
         <span class="card-note">Work you still need to submit, and quizzes in the next 7 days</span>
       </div>
       <div class="deadline-strip">
-        ${overdue.map((t) => item('Task overdue', t.title, 'Overdue', `Was due ${timeHtml(String(t.dueDate).slice(0, 10))}. Submit it as soon as you can.`, 'overdue')).join('')}
-        ${dueSoon.map(({ t }) => item('Task', t.title, `in ${countdown(dueDeadline(t.dueDate))}`, dateHtml(String(t.dueDate).slice(0, 10), { prefix: 'Due ' }))).join('')}
+        ${overdue.map((t) => item(`Task overdue${inSubjectName(t)}`, t.title, 'Overdue', `Was due ${timeHtml(String(t.dueDate).slice(0, 10))}. Submit it as soon as you can.`, 'overdue')).join('')}
+        ${partsSoon
+          .map(({ p, t, when }) =>
+            item(
+              `Your part${inSubjectName(t)}`,
+              `${p.title} (${t.title})`,
+              when < now ? 'Overdue' : `in ${countdown(when)}`,
+              dateHtml(p.dueDate, { prefix: when < now ? 'Was due ' : 'Due ' }),
+              when < now ? 'overdue' : '',
+            ),
+          )
+          .join('')}
+        ${dueSoon.map(({ t }) => item(`Task${inSubjectName(t)}`, t.title, `in ${countdown(dueDeadline(t.dueDate))}`, dateHtml(String(t.dueDate).slice(0, 10), { prefix: 'Due ' }))).join('')}
         ${quizSoon.map(({ q }) => item('Quiz', q.title, `in ${countdown(q.scheduledAt)}`, dateHtml(q.scheduledAt))).join('')}
       </div>
     </section>`;

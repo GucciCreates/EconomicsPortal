@@ -23,7 +23,46 @@ export const MOCK_USERS = [
   { name: "Omar", role: "member", team: "Shehroz", pin: "1114" },
 ];
 
+/** yyyy-mm-dd, `n` days from today. */
+const inDays = (n) => {
+  const d = new Date(Date.now() + n * 24 * 60 * 60 * 1000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+// Economics is built in (a blank subjectId); these are the other subjects.
+export const MOCK_SUBJECTS = [
+  { id: "sbj-stats", name: "Statistics", teacher: "Sample Teacher A", color: "teal", archived: false, createdBy: "Shehroz", timestamp: "2026-10-12T09:00:00.000Z" },
+  { id: "sbj-comm", name: "Business Communication", teacher: "Sample Teacher B", color: "violet", archived: false, createdBy: "Shehroz", timestamp: "2026-10-12T09:05:00.000Z" },
+  { id: "sbj-acc", name: "Accounting", teacher: "", color: "amber", archived: false, createdBy: "Shehroz", timestamp: "2026-10-12T09:10:00.000Z" }
+];
+
 export const MOCK_TASKS = [
+  {
+    id: "tsk-201",
+    title: "Group presentation: handling a difficult customer",
+    description: "Ten slides and a five-minute role play. Every team member speaks.",
+    team: "ALL",
+    dueDate: inDays(6),
+    fileUrl: "",
+    createdBy: "Shehroz",
+    status: "open",
+    subjectId: "sbj-comm",
+    mode: "team",
+    timestamp: "2026-10-23T10:00:00.000Z"
+  },
+  {
+    id: "tsk-202",
+    title: "Probability worksheet",
+    description: "Questions 1 to 12. Show your working.",
+    team: "Amina",
+    dueDate: inDays(3),
+    fileUrl: "",
+    createdBy: "Amina",
+    status: "open",
+    subjectId: "sbj-stats",
+    mode: "individual",
+    timestamp: "2026-10-23T12:00:00.000Z"
+  },
   {
     id: "tsk-101",
     title: "Macroeconomics Cycle 1: IS-LM Equilibrium Notes",
@@ -325,3 +364,20 @@ export function computeMockMemberMetrics(marks, escalations) {
   });
   return result;
 }
+
+export const MOCK_TASK_PARTS = [
+  { id: "prt-1", taskId: "tsk-201", team: "Amina", title: "Opening and problem", owner: "Bilal", dueDate: inDays(2), status: "doing", createdBy: "Amina", timestamp: "2026-10-23T13:00:00.000Z", updatedAt: "2026-10-24T09:00:00.000Z" },
+  { id: "prt-2", taskId: "tsk-201", team: "Amina", title: "Slides and design", owner: "Fatima", dueDate: inDays(4), status: "done", createdBy: "Amina", timestamp: "2026-10-23T13:01:00.000Z", updatedAt: "2026-10-24T10:00:00.000Z" },
+  { id: "prt-3", taskId: "tsk-201", team: "Amina", title: "Role play script", owner: "Danish", dueDate: inDays(4), status: "todo", createdBy: "Amina", timestamp: "2026-10-23T13:02:00.000Z", updatedAt: "2026-10-23T13:02:00.000Z" }
+];
+
+export const MOCK_TASK_COMMENTS = [
+  { id: "cmt-1", taskId: "tsk-201", team: "Amina", author: "Amina", role: "team_leader", message: "Let's rehearse once before we submit. Is Thursday okay for everyone?", timestamp: "2026-10-23T14:00:00.000Z" },
+  { id: "cmt-2", taskId: "tsk-201", team: "Amina", author: "Fatima", role: "member", message: "Thursday works. The slides are ready for your lines.", timestamp: "2026-10-24T10:05:00.000Z" }
+];
+
+export const MOCK_RESOURCES = [
+  { id: "res-1", subjectId: "", team: "ALL", title: "IS-LM revision notes", kind: "notes", url: "https://drive.google.com/drive/folders/economics-portal-demo", addedBy: "Shehroz", timestamp: "2026-10-21T10:00:00.000Z" },
+  { id: "res-2", subjectId: "sbj-stats", team: "ALL", title: "Statistics past paper", kind: "past_paper", url: "https://drive.google.com/drive/folders/statistics-demo", addedBy: "Sajal", timestamp: "2026-10-22T10:00:00.000Z" },
+  { id: "res-3", subjectId: "sbj-comm", team: "Amina", title: "Our presentation slides", kind: "slides", url: "https://docs.google.com/presentation/d/demo", addedBy: "Fatima", timestamp: "2026-10-24T10:00:00.000Z" }
+];

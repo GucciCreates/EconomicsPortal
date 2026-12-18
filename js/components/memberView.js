@@ -11,6 +11,7 @@ import { createTabNav, openTabPanel } from './tabNav.js';
 import { cleanupQuizCountdowns } from './quizScheduler.js';
 import { countDoubtUpdates } from './doubtThread.js';
 import { loadLastSeen, markSeen, isNewer } from '../lastSeen.js';
+import { countNewComments } from './taskBoard.js';
 import { dueDeadline } from './submissionTracker.js';
 import { renderMyScoresTab } from './tabs/memScores.js';
 import { renderMyTasksTab } from './tabs/memTasks.js';
@@ -81,15 +82,18 @@ export function renderMemberDashboard(container, user, data, onRefresh) {
     { id: 'goals', label: 'Goal' },
   ];
 
-  ctx.seen = loadLastSeen(user, ['announcements', 'tasks', 'teamMessages', 'doubts']);
+  ctx.seen = loadLastSeen(user, ['announcements', 'tasks', 'teamMessages', 'doubts', 'taskComments']);
   const badges = {
-    tasks: tasks.filter((t) => isNewer(t.timestamp, ctx.seen.tasks)).length,
+    tasks: tasks.filter((t) => isNewer(t.timestamp, ctx.seen.tasks)).length + countNewComments(data, user, ctx.seen.taskComments),
     doubts: countDoubtUpdates(myEscalations, ctx.seen.doubts, user),
     updates: announcements.filter((a) => isNewer(a.timestamp, ctx.seen.announcements)).length,
   };
 
   function switchTab(id) {
-    if (id === 'tasks') markSeen(user, 'tasks');
+    if (id === 'tasks') {
+      markSeen(user, 'tasks');
+      markSeen(user, 'taskComments');
+    }
     if (id === 'doubts') markSeen(user, 'doubts');
     if (id === 'updates') markSeen(user, 'announcements');
     if (id in badges) tabNav.setBadge(id, 0);

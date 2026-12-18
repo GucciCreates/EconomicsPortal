@@ -288,9 +288,9 @@ function showServerOutdated(user, data) {
   box.setAttribute('role', 'status');
   box.innerHTML = `
     <strong>The class server is out of date${version ? ` (version ${esc(version)})` : ''}.</strong>
-    The website was updated but the Apps Script code wasn't, so some actions, such as resetting PINs, will fail.
+    The website was updated but the Apps Script code wasn't, so some actions, such as other subjects and teamwork, will fail.
     The sheet owner needs to paste the new <code>backend/Code.gs</code> into Apps Script and deploy a new version
-    (SETUP_GUIDE.md, "Upgrading to v7").`;
+    (SETUP_GUIDE.md, "Upgrading to v8").`;
   mainEl.prepend(box);
 }
 

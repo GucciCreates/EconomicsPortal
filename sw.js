@@ -10,7 +10,7 @@
  * Bump CACHE_VERSION on each release (keep it in step with index.html ?v=).
  */
 
-const CACHE_VERSION = 'v7.0.0';
+const CACHE_VERSION = 'v8.0.0';
 const CACHE_NAME = `economics-portal-${CACHE_VERSION}`;
 
 const APP_SHELL = [
@@ -46,8 +46,12 @@ const APP_SHELL = [
   './js/components/modal.js',
   './js/components/quizScheduler.js',
   './js/components/reportCardModal.js',
+  './js/components/sharedFiles.js',
+  './js/components/subjects.js',
   './js/components/submissionTracker.js',
   './js/components/tabNav.js',
+  './js/components/taskBoard.js',
+  './js/components/taskForm.js',
   './js/components/tabs/glAdmin.js',
   './js/components/tabs/glDoubts.js',
   './js/components/tabs/glScores.js',
