@@ -10,7 +10,7 @@
 /** The site needs backend/Code.gs at least this new (its SCHEMA_VERSION). */
 export const REQUIRED_SERVER_VERSION = 9;
 
-export const API_URL = "https://script.google.com/macros/s/AKfycbysAVvCN2rMUxCSg12YzYUu8zXxbIVtFQjzxcmeYqZ3XD_K-AqMSEEzGDz_79pLtduN/exec";
+export const API_URL = "https://script.google.com/macros/s/AKfycbx0M8C7JybkOEnpCBohkENl849SkAxx8hUIqeuU6VcJI3A5e3pxtmoApaSSRbHWHCbB/exec";
 
 const DEMO_KEY = "economics_portal_demo";
 
